@@ -12,37 +12,24 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.ProgressBar
 import android.widget.Toast
+import androidx.activity.viewModels // Added
 import androidx.appcompat.app.ActionBar
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.android.volley.Request
-import com.android.volley.RequestQueue
-import com.android.volley.Response
-import com.android.volley.VolleyError
-import com.android.volley.toolbox.JsonObjectRequest
-import com.android.volley.toolbox.Volley
+// Removed Volley imports
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textview.MaterialTextView
 import com.razerdp.widget.animatedpieview.AnimatedPieView
 import com.razerdp.widget.animatedpieview.AnimatedPieViewConfig
 import com.razerdp.widget.animatedpieview.data.SimplePieInfo
-import org.json.JSONException
-import org.json.JSONObject
+import com.rajingangadharan.covid19india.viewmodel.MainViewModel // Added
+// Removed JSONException, JSONObject, ParseException, SimpleDateFormat (if not needed elsewhere)
 import java.text.DecimalFormat
-import java.text.ParseException
-import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : AppCompatActivity() {
 
-    private var confirm: String? = null
-    private var active: String? = null
-    private var recover: String? = null
-    private var dead: String? = null
-    private var update: String? = null
-    private var deltaCon: Int? = null
-    private var deltaRec: Int? = null
-    private var deltaDead: Int? = null
+    // Removed old data properties
     private var txtConfirm: MaterialTextView? = null
     private var txtActive: MaterialTextView? = null
     private var txtRecover: MaterialTextView? = null
@@ -54,13 +41,15 @@ class MainActivity : AppCompatActivity() {
     private var txtProgress: MaterialTextView? = null
     private var pieView: AnimatedPieView? = null
     private var loadProgress: ProgressBar? = null
-    private var requestQueue: RequestQueue? = null
+    // Removed requestQueue property
+
+    // Get ViewModel instance
+    private val mainViewModel: MainViewModel by viewModels()
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == R.id.refresh) {
             if (isConnected()) {
-                preFetch()
-                fetchTotal()
+                mainViewModel.fetchTotalStats(applicationContext) // Fetch via ViewModel
             } else {
                 Toast.makeText(applicationContext, "Please Connect To Network", Toast.LENGTH_LONG).show()
             }
@@ -85,7 +74,7 @@ class MainActivity : AppCompatActivity() {
         supportActionBar?.displayOptions = ActionBar.DISPLAY_SHOW_CUSTOM
         supportActionBar?.setCustomView(R.layout.actionbar_text)
 
-        requestQueue = Volley.newRequestQueue(this)
+        // Removed Volley initialization
         txtConfirm = findViewById(R.id.txtConfirm)
         txtActive = findViewById(R.id.txtActive)
         txtRecover = findViewById(R.id.txtRecovered)
@@ -100,9 +89,64 @@ class MainActivity : AppCompatActivity() {
         val btnState = findViewById<MaterialButton>(R.id.btnState)
         val btnDay = findViewById<MaterialButton>(R.id.btnDay)
 
+        // Observe LiveData
+        mainViewModel.isLoading.observe(this) { isLoading ->
+            loadProgress?.visibility = if (isLoading) View.VISIBLE else View.INVISIBLE
+            txtProgress?.visibility = if (isLoading) View.VISIBLE else View.INVISIBLE
+            // Potentially disable refresh button while loading here if needed
+        }
+
+        mainViewModel.error.observe(this) { errorMessage ->
+            errorMessage?.let {
+                Toast.makeText(applicationContext, it, Toast.LENGTH_LONG).show()
+            }
+        }
+
+        mainViewModel.totalStats.observe(this) { stats ->
+            stats?.let {
+                val decimalFormat = DecimalFormat("##,##,###")
+
+                // Animate TextViews
+                animateCountUp(txtConfirm, it.confirmed, decimalFormat)
+                animateCountUp(txtActive, it.active, decimalFormat)
+                animateCountUp(txtRecover, it.recovered, decimalFormat)
+                animateCountUp(txtDead, it.deaths, decimalFormat)
+
+                // Update Delta TextViews directly
+                txtDeltaCon?.text = it.deltaConfirmed
+                txtDeltaRec?.text = it.deltaRecovered
+                txtDeltaDead?.text = it.deltaDeaths
+
+                // Update Last Updated Time
+                txtUpdate?.text = it.lastUpdatedTime
+
+                // Update Pie Chart
+                val config = AnimatedPieViewConfig()
+                config.startAngle(-90f)
+                config.splitAngle(1f)
+
+                val activeValue = it.active?.replace(",", "")?.toFloatOrNull()?.toDouble() ?: 0.0
+                val recoveredValue = it.recovered?.replace(",", "")?.toFloatOrNull()?.toDouble() ?: 0.0
+                val deadValue = it.deaths?.replace(",", "")?.toFloatOrNull()?.toDouble() ?: 0.0
+
+                // Add data only if values are greater than 0 to avoid Pie chart issues
+                if (activeValue > 0) config.addData(SimplePieInfo(activeValue, ContextCompat.getColor(applicationContext, R.color.colorRed), "Active"))
+                if (recoveredValue > 0) config.addData(SimplePieInfo(recoveredValue, ContextCompat.getColor(applicationContext, R.color.colorGreen), "Recovered"))
+                if (deadValue > 0) config.addData(SimplePieInfo(deadValue, ContextCompat.getColor(applicationContext, R.color.colorYellow), "Deceased"))
+
+                config.drawText(true)
+                config.textSize(20f)
+                config.canTouch(false)
+                config.strokeMode(false)
+                config.duration(1000) // Apply animation duration
+                pieView?.applyConfig(config)
+                pieView?.start()
+            }
+        }
+
+        // Trigger initial fetch
         if (isConnected()) {
-            preFetch()
-            fetchTotal()
+            mainViewModel.fetchTotalStats(applicationContext)
         } else {
             Toast.makeText(applicationContext, "Please Connect To Network", Toast.LENGTH_LONG).show()
         }
@@ -122,171 +166,34 @@ class MainActivity : AppCompatActivity() {
 
     private fun isConnected(): Boolean {
         val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val capabilities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
-        } else {
-            TODO("VERSION.SDK_INT < M")
-        }
-        if(capabilities != null) {
-            when {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-                } else {
-                    TODO("VERSION.SDK_INT < LOLLIPOP")
-                } -> {
-                    return true
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                } else {
-                    TODO("VERSION.SDK_INT < LOLLIPOP")
-                } -> {
-                    return true
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-                } else {
-                    TODO("VERSION.SDK_INT < LOLLIPOP")
-                } -> {
-                    return true
-                }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val capabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
+            if (capabilities != null) {
+                return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                       capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                       capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
             }
+        } else {
+            // Fallback for older versions (less accurate)
+            @Suppress("DEPRECATION")
+            val activeNetworkInfo = connectivityManager.activeNetworkInfo
+            @Suppress("DEPRECATION")
+            return activeNetworkInfo != null && activeNetworkInfo.isConnected
         }
         return false
     }
 
-    private fun preFetch() {
-        confirm = ""
-        active = ""
-        recover = ""
-        dead = ""
-        update = ""
-        deltaCon = 0
-        deltaRec = 0
-        deltaDead = 0
-        requestQueue = Volley.newRequestQueue(this)
-        loadProgress?.visibility = View.VISIBLE
-        txtProgress?.visibility = View.VISIBLE
+    // Helper function for animating count-up
+    private fun animateCountUp(textView: MaterialTextView?, value: String?, formatter: DecimalFormat) {
+        val endValue = value?.replace(",", "")?.toIntOrNull() ?: 0
+        val animator = ValueAnimator.ofInt(0, endValue)
+        animator.duration = 1000
+        animator.addUpdateListener { animation ->
+            val animatedValue = animation.animatedValue as Int
+            textView?.text = formatter.format(animatedValue.toLong())
+        }
+        animator.start()
     }
 
-    private fun fetchTotal() {
-        val jsonObjectRequest = JsonObjectRequest(Request.Method.GET, "https://api.covid19india.org/data.json", null, Response.Listener { response: JSONObject ->
-            try {
-                val stateWise = response.getJSONArray("statewise")
-                for (i in 0 until stateWise.length()) {
-                    val jo = stateWise.getJSONObject(i)
-                    if (jo["state"] == "Total") {
-                        confirm = jo.getString("confirmed")
-                        active = jo.getString("active")
-                        recover = jo.getString("recovered")
-                        dead = jo.getString("deaths")
-                        val formatIn = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
-                        val formatOut = SimpleDateFormat("dd/MM/yyyy hh:mm:ss aa", Locale.getDefault())
-                        val date = formatIn.parse(jo.getString("lastupdatedtime"))!!
-                        update = "Last Updated: " + formatOut.format(date)
-                        deltaCon = jo.getInt("deltaconfirmed")
-                        deltaRec = jo.getInt("deltarecovered")
-                        deltaDead = jo.getInt("deltadeaths")
-                        break
-                    }
-                }
-                val decimalFormat = DecimalFormat("##,##,###")
-
-                val animCon = confirm?.toInt()?.let { ValueAnimator.ofInt(0, it) }
-                animCon?.duration = 1000
-                animCon?.addUpdateListener { animation: ValueAnimator ->
-                    val ani = decimalFormat.format(animation.animatedValue.toString().toInt().toLong())
-                    txtConfirm?.text = ani
-                }
-                animCon?.start()
-
-                val animAct = active?.toInt()?.let { ValueAnimator.ofInt(0, it) }
-                animAct?.duration = 1000
-                animAct?.addUpdateListener { animation: ValueAnimator ->
-                    val ani = decimalFormat.format(animation.animatedValue.toString().toInt().toLong())
-                    txtActive?.text = ani
-                }
-                animAct?.start()
-
-                val animRec = recover?.toInt()?.let { ValueAnimator.ofInt(0, it) }
-                animRec?.duration = 1000
-                animRec?.addUpdateListener { animation: ValueAnimator ->
-                    val ani = decimalFormat.format(animation.animatedValue.toString().toInt().toLong())
-                    txtRecover?.text = ani
-                }
-                animRec?.start()
-
-                val animDead = dead?.toInt()?.let { ValueAnimator.ofInt(0, it) }
-                animDead?.duration = 1000
-                animDead?.addUpdateListener { animation: ValueAnimator ->
-                    val ani = decimalFormat.format(animation.animatedValue.toString().toInt().toLong())
-                    txtDead?.text = ani
-                }
-                animDead?.start()
-
-                txtUpdate?.text = update
-
-                val animDeltaCon = deltaCon?.let { ValueAnimator.ofInt(0, it) }
-                animDeltaCon?.duration = 1000
-                animDeltaCon?.addUpdateListener { animation: ValueAnimator ->
-                    var ani: String? = null
-                    if(animation.animatedValue.toString().toInt() >= 0) {
-                        ani = "\u2191" + decimalFormat.format(animation.animatedValue.toString().toInt().toLong())
-                    } else if(animation.animatedValue.toString().toInt() < 0) {
-                        ani = "\u2193" + decimalFormat.format(Math.abs(animation.animatedValue.toString().toInt().toLong()))
-                    }
-                    txtDeltaCon?.text = ani
-                }
-                animDeltaCon?.start()
-
-                val animDeltaRec = deltaRec?.let { ValueAnimator.ofInt(0, it) }
-                animDeltaRec?.duration = 1000
-                animDeltaRec?.addUpdateListener { animation: ValueAnimator ->
-                    var ani: String? = null
-                    if(animation.animatedValue.toString().toInt() >= 0) {
-                        ani = "\u2191" + decimalFormat.format(animation.animatedValue.toString().toInt().toLong())
-                    } else if(animation.animatedValue.toString().toInt() < 0) {
-                        ani = "\u2193" + decimalFormat.format(Math.abs(animation.animatedValue.toString().toInt().toLong()))
-                    }
-                    txtDeltaRec?.text = ani
-                }
-                animDeltaRec?.start()
-
-                val animDeltaDead = deltaDead?.let { ValueAnimator.ofInt(0, it) }
-                animDeltaDead?.duration = 1000
-                animDeltaDead?.addUpdateListener { animation: ValueAnimator ->
-                    var ani: String? = null
-                    if(animation.animatedValue.toString().toInt() >= 0) {
-                        ani = "\u2191" + decimalFormat.format(animation.animatedValue.toString().toInt().toLong())
-                    } else if(animation.animatedValue.toString().toInt() < 0) {
-                        ani = "\u2193" + decimalFormat.format(Math.abs(animation.animatedValue.toString().toInt().toLong()))
-                    }
-                    txtDeltaDead?.text = ani
-                }
-                animDeltaDead?.start()
-
-                val config = AnimatedPieViewConfig()
-                config.startAngle(-90f)
-                config.splitAngle(1f)
-                active?.toFloat()?.toDouble()?.let { SimplePieInfo(it, ContextCompat.getColor(applicationContext, R.color.colorRed), "Active") }?.let { config.addData(it) }
-                recover?.toFloat()?.toDouble()?.let { SimplePieInfo(it, ContextCompat.getColor(applicationContext, R.color.colorGreen), "Recovered") }?.let { config.addData(it) }
-                dead?.toFloat()?.toDouble()?.let { SimplePieInfo(it, ContextCompat.getColor(applicationContext, R.color.colorYellow), "Deceased") }?.let { config.addData(it) }
-                config.drawText(true)
-                config.textSize(20f)
-                config.canTouch(false)
-                config.strokeMode(false)
-                config.duration(1000)
-                pieView?.applyConfig(config)
-                pieView?.start()
-                loadProgress?.visibility = View.INVISIBLE
-                txtProgress?.visibility = View.INVISIBLE
-            } catch (e: JSONException) {
-                Toast.makeText(applicationContext, e.message, Toast.LENGTH_LONG).show()
-            } catch (e: ParseException) {
-                Toast.makeText(applicationContext, e.message, Toast.LENGTH_LONG).show()
-            }
-        }, Response.ErrorListener { error: VolleyError -> Toast.makeText(applicationContext, error.message, Toast.LENGTH_LONG).show() })
-        requestQueue?.add(jsonObjectRequest)
-        requestQueue?.cache?.clear()
-    }
+    // Removed preFetch() and fetchTotal() methods
 }

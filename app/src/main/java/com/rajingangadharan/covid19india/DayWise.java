@@ -21,10 +21,9 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
-import com.android.volley.Request;
-import com.android.volley.RequestQueue;
-import com.android.volley.toolbox.JsonObjectRequest;
-import com.android.volley.toolbox.Volley;
+import androidx.lifecycle.ViewModelProvider;
+import com.rajingangadharan.covid19india.viewmodel.MainViewModel;
+import com.rajingangadharan.covid19india.model.DayWiseData;
 import com.github.mikephil.charting.charts.LineChart;
 import com.github.mikephil.charting.data.Entry;
 
@@ -45,7 +44,7 @@ public class DayWise extends AppCompatActivity {
 	private ProgressBar progressBar;
 	private MaterialTextView txtProgressDay;
 	private LineChart lineChart;
-	private RequestQueue requestQueue;
+	private MainViewModel mainViewModel;
 
 	private ArrayList<String> arrConDay = new ArrayList<>();
 	private ArrayList<String> arrRecDay = new ArrayList<>();
@@ -90,7 +89,49 @@ public class DayWise extends AppCompatActivity {
 		progressBar = findViewById(R.id.loadProgress);
 		txtProgressDay = findViewById(R.id.txtProgressDay);
 		lineChart = findViewById(R.id.lineChart);
-		requestQueue = Volley.newRequestQueue(this);
+		mainViewModel = new ViewModelProvider(this).get(MainViewModel.class);
+        mainViewModel.getDayWiseData().observe(this, data -> {
+            if (data != null) {
+                for (DayWiseData d : data) {
+                    arrConDay.add(d.getDailyConfirmed());
+                    arrRecDay.add(d.getDailyRecovered());
+                    arrDeadDay.add(d.getDailyDeceased());
+                    arrDate.add(d.getDate().toUpperCase());
+                    arrConTot.add(d.getTotalConfirmed());
+                    arrRecTot.add(d.getTotalRecovered());
+                    arrDeadTot.add(d.getTotalDeceased());
+                }
+                for (int j = data.size() - 1, i = 0; j >= 0; j--, i++) {
+                    arrGraph.add(new Entry(i, Float.parseFloat(data.get(j).getTotalConfirmed())));
+                }
+                progressBar.setVisibility(View.INVISIBLE);
+                txtProgressDay.setVisibility(View.INVISIBLE);
+                LineDataSet lineDataSet = new LineDataSet(arrGraph, "Confirmed");
+                lineDataSet.setColor(ContextCompat.getColor(getApplicationContext(), R.color.colorWhite));
+                lineDataSet.setDrawCircles(false);
+                ArrayList<ILineDataSet> arrayList = new ArrayList<>();
+                arrayList.add(lineDataSet);
+                LineData lineData = new LineData(arrayList);
+                lineChart.setData(lineData);
+                lineChart.getXAxis().setEnabled(false);
+                lineChart.animateY(2000);
+                lineChart.getAxisLeft().setDrawGridLines(false);
+                lineChart.getAxisLeft().setAxisLineWidth(2f);
+                lineChart.getAxisLeft().setAxisLineColor(ContextCompat.getColor(getApplicationContext(), R.color.colorWhite));
+                lineChart.getAxisLeft().setTextColor(ContextCompat.getColor(getApplicationContext(), R.color.colorWhite));
+                lineChart.getAxisRight().setEnabled(false);
+                lineChart.getDescription().setEnabled(false);
+                lineChart.getLegend().setEnabled(false);
+                cardAdapter = new CardAdapter();
+                lstDay.setAdapter(cardAdapter);
+                lineChart.setVisibility(View.VISIBLE);
+            }
+        });
+        mainViewModel.getError().observe(this, error -> {
+            if (error != null) {
+                Toast.makeText(getApplicationContext(), error, Toast.LENGTH_LONG).show();
+            }
+        });
 
 		if(isConnected()) {
 			preFetch();
@@ -186,54 +227,8 @@ public class DayWise extends AppCompatActivity {
 	}
 
 	public void fetchDay() {
-		JsonObjectRequest jsonObjectRequest = new JsonObjectRequest(Request.Method.GET, "https://api.covid19india.org/data.json", null, response -> {
-			try {
-				JSONArray dayWise = response.getJSONArray("cases_time_series");
-				for ( int i = dayWise.length() - 1; i >= 0; i-- ) {
-					JSONObject JO = dayWise.getJSONObject(i);
-					arrConDay.add(JO.getString("dailyconfirmed"));
-					arrRecDay.add(JO.getString("dailyrecovered"));
-					arrDeadDay.add(JO.getString("dailydeceased"));
-					arrDate.add(JO.getString("date").toUpperCase());
-					arrConTot.add(JO.getString("totalconfirmed"));
-					arrRecTot.add(JO.getString("totalrecovered"));
-					arrDeadTot.add(JO.getString("totaldeceased"));
-				}
-				for ( int j = 0; j < dayWise.length(); j++ ) {
-					JSONObject JO = dayWise.getJSONObject(j);
-					arrGraph.add(new Entry(j, JO.getInt("totalconfirmed")));
-				}
-
-				progressBar.setVisibility(View.INVISIBLE);
-				txtProgressDay.setVisibility(View.INVISIBLE);
-
-				LineDataSet lineDataSet = new LineDataSet(arrGraph, "Confirmed");
-				lineDataSet.setColor(ContextCompat.getColor(getApplicationContext(), R.color.colorWhite));
-				lineDataSet.setDrawCircles(false);
-				ArrayList<ILineDataSet> arrayList = new ArrayList<>();
-				arrayList.add(lineDataSet);
-				LineData lineData = new LineData(arrayList);
-				lineChart.setData(lineData);
-				lineChart.getXAxis().setEnabled(false);
-				lineChart.animateY(2000);
-				lineChart.getAxisLeft().setDrawGridLines(false);
-				lineChart.getAxisRight().setDrawGridLines(false);
-				lineChart.getLegend().setEnabled(false);
-				lineChart.getDescription().setEnabled(false);
-				lineChart.getAxisLeft().setTextColor(ContextCompat.getColor(getApplicationContext(), R.color.colorWhite));
-				lineChart.getAxisLeft().setAxisLineColor(ContextCompat.getColor(getApplicationContext(), R.color.colorWhite));
-				lineChart.getAxisRight().setEnabled(false);
-				lineChart.invalidate();
-
-				cardAdapter = new CardAdapter();
-				lstDay.setAdapter(cardAdapter);
-			} catch (Exception e) {
-				Toast.makeText(getApplicationContext(), e.getMessage(), Toast.LENGTH_LONG).show();
-			}
-		}, error -> Toast.makeText(getApplicationContext(), error.getMessage(), Toast.LENGTH_LONG).show());
-		requestQueue.add(jsonObjectRequest);
-		requestQueue.getCache().clear();
-	}
+        mainViewModel.fetchDayWiseData(this);
+    }
 
 	@Override
 	public void finish() {

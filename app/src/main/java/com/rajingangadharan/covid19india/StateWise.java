@@ -27,10 +27,9 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
-import com.android.volley.Request;
-import com.android.volley.RequestQueue;
-import com.android.volley.toolbox.JsonObjectRequest;
-import com.android.volley.toolbox.Volley;
+import androidx.lifecycle.ViewModelProvider;
+import com.rajingangadharan.covid19india.viewmodel.MainViewModel;
+import com.rajingangadharan.covid19india.model.StateWiseData;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.textview.MaterialTextView;
 import com.razerdp.widget.animatedpieview.AnimatedPieView;
@@ -55,7 +54,7 @@ public class StateWise extends AppCompatActivity {
     private MaterialTextView txtProgress, txtShowDis;
     private ArrayList<StateWiseData> stateWiseData = new ArrayList<>();
     ArrayList<StateWiseData> stateWiseDataArray;
-    RequestQueue requestQueue;
+    private MainViewModel mainViewModel;
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
@@ -111,7 +110,23 @@ public class StateWise extends AppCompatActivity {
         progressBar = findViewById(R.id.loadProgress);
         txtProgress = findViewById(R.id.txtProgressState);
         txtShowDis = findViewById(R.id.clickDis);
-        requestQueue = Volley.newRequestQueue(this);
+        mainViewModel = new ViewModelProvider(this).get(MainViewModel.class);
+        mainViewModel.getStateWiseData().observe(this, data -> {
+            if (data != null) {
+                stateWiseData.clear();
+                stateWiseData.addAll(data);
+                cardAdapter = new CardAdapter(stateWiseData);
+                lstState.setAdapter(cardAdapter);
+                progressBar.setVisibility(View.INVISIBLE);
+                txtProgress.setVisibility(View.INVISIBLE);
+                txtShowDis.setVisibility(View.VISIBLE);
+            }
+        });
+        mainViewModel.getError().observe(this, error -> {
+            if (error != null) {
+                Toast.makeText(getApplicationContext(), error, Toast.LENGTH_LONG).show();
+            }
+        });
 
         if(isConnected()) {
             Log.d("covid19India", "State -> Internet Available, So Proceeding");
@@ -170,62 +185,7 @@ public class StateWise extends AppCompatActivity {
 
     public void fetchState() {
         Log.d("covid19India", "State -> Applying FetchTotal");
-        JsonObjectRequest jsonObjectRequest = new JsonObjectRequest(Request.Method.GET, "https://api.covid19india.org/data.json", null, response -> {
-            try {
-                Log.d("covid19India", "State -> Parsing JSON Started");
-                JSONArray stateWise = response.getJSONArray("statewise");
-                StateWiseData data;
-                for (int i = 0; i < stateWise.length(); i++) {
-                    JSONObject JO = stateWise.getJSONObject(i);
-                    if (!(JO.get("state").equals("Total"))) {
-                        String sta = JO.getString("state").toUpperCase();
-                        String staCode = JO.getString("statecode");
-                        String con = JO.getString("confirmed");
-                        String act = JO.getString("active");
-                        String rec = JO.getString("recovered");
-                        String dead = JO.getString("deaths");
-                        SimpleDateFormat formatIn = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault());
-                        SimpleDateFormat formatOut = new SimpleDateFormat("dd/MM/yyyy hh:mm:ss aa", Locale.getDefault());
-                        Date date = formatIn.parse(JO.getString("lastupdatedtime"));
-                        assert date != null;
-                        String lastUp = "Last Updated: " + formatOut.format(date);
-                        String delCon = "";
-                        if(JO.getInt("deltaconfirmed") >= 0) {
-                            delCon = "\u2191" + JO.getString("deltaconfirmed");
-                        } else if(JO.getInt("deltaconfirmed") < 0) {
-                            delCon = "\u2193" + Math.abs(JO.getInt("deltaconfirmed"));
-                        }
-                        String delRec = "";
-                        if(JO.getInt("deltarecovered") >= 0) {
-                            delRec = "\u2191" + JO.getString("deltarecovered");
-                        } else if(JO.getInt("deltarecovered") < 0) {
-                            delRec = "\u2193" + Math.abs(JO.getInt("deltarecovered"));
-                        }
-                        String delDead = "";
-                        if(JO.getInt("deltadeaths") >= 0) {
-                            delDead = "\u2191" + JO.getString("deltadeaths");
-                        } else if(JO.getInt("deltadeaths") < 0) {
-                            delDead = "\u2193" + Math.abs(JO.getInt("deltadeaths"));
-                        }
-                        data = new StateWiseData(sta, staCode, con, act, rec, dead, lastUp, delCon, delRec, delDead);
-                        stateWiseData.add(data);
-                    }
-
-                    cardAdapter = new CardAdapter(stateWiseData);
-                    lstState.setAdapter(cardAdapter);
-                    progressBar.setVisibility(View.INVISIBLE);
-                    txtProgress.setVisibility(View.INVISIBLE);
-                    txtShowDis.setVisibility(View.VISIBLE);
-                }
-                Log.d("covid19India", "State -> Parsing JSON Ended");
-            } catch ( JSONException | ParseException e ) {
-                Toast.makeText(getApplicationContext(), e.getMessage(), Toast.LENGTH_LONG).show();
-            }
-        }, error -> Toast.makeText(getApplicationContext(), error.getMessage(), Toast.LENGTH_LONG).show());
-        requestQueue.add(jsonObjectRequest);
-        Log.d("covid19India", "State -> RequestQueue Added");
-        requestQueue.getCache().clear();
-        Log.d("covid19India", "State -> RequestQueCache Cleared");
+        mainViewModel.fetchStateWiseData(this);
     }
 
     class CardAdapter extends BaseAdapter implements Filterable {
@@ -354,65 +314,7 @@ public class StateWise extends AppCompatActivity {
         }
     }
 
-    static class StateWiseData {
-        private String stateName, stateCode, staConfirmed, staActive, staRecovered, staDeceased, staLastUpdate, staDelCon, staDelRec, staDelDeceased;
-
-        public StateWiseData(String stateName, String stateCode, String staConfirmed, String staActive, String staRecovered, String staDeceased, String staLastUpdate, String staDelCon, String staDelRec, String staDelDeceased) {
-            this.stateName = stateName;
-            this.stateCode = stateCode;
-            this.staConfirmed = staConfirmed;
-            this.staActive = staActive;
-            this.staRecovered = staRecovered;
-            this.staDeceased = staDeceased;
-            this.staLastUpdate = staLastUpdate;
-            this.staDelCon = staDelCon;
-            this.staDelRec = staDelRec;
-            this.staDelDeceased = staDelDeceased;
-        }
-
-        public String getStateName() {
-            return stateName;
-        }
-
-        public String getStateCode() {
-            return stateCode;
-        }
-
-        public String getStaConfirmed() {
-            return staConfirmed;
-        }
-
-        public String getStaActive() {
-            return staActive;
-        }
-
-        public String getStaRecovered() {
-            return staRecovered;
-        }
-
-        public String getStaDeceased() {
-            return staDeceased;
-        }
-
-        public String getStaLastUpdate() {
-            return staLastUpdate;
-        }
-
-        public String getStaDelCon() {
-            return staDelCon;
-        }
-
-        public String getStaDelRec() {
-            return staDelRec;
-        }
-
-        public String getStaDelDeceased() {
-            return staDelDeceased;
-        }
-
-    }
-
-    @Override
+@Override
     public void finish() {
         super.finish();
         overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);

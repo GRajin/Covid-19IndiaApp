@@ -26,11 +26,10 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
-import com.android.volley.Request;
-import com.android.volley.RequestQueue;
-import com.android.volley.toolbox.JsonArrayRequest;
-import com.android.volley.toolbox.JsonObjectRequest;
-import com.android.volley.toolbox.Volley;
+import androidx.lifecycle.ViewModelProvider;
+import com.rajingangadharan.covid19india.viewmodel.MainViewModel;
+import com.rajingangadharan.covid19india.model.DistrictData;
+import com.rajingangadharan.covid19india.model.DistrictZoneData;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.textview.MaterialTextView;
 import com.razerdp.widget.animatedpieview.AnimatedPieView;
@@ -52,8 +51,8 @@ public class DistrictWise extends AppCompatActivity {
     private MaterialTextView txtLoad;
     private ListView lstDis;
     private CardAdapter cardAdapter;
-    private ArrayList<DistrictWiseData> districtWiseData = new ArrayList<>();
-    private RequestQueue requestQueue;
+    private ArrayList<DistrictData> districtWiseData = new ArrayList<>();
+    private MainViewModel mainViewModel;
 
     Map<String, String> mapZones = new HashMap<>();
 
@@ -104,7 +103,29 @@ public class DistrictWise extends AppCompatActivity {
         progressBar = findViewById(R.id.loadProgressDistrict);
         txtLoad = findViewById(R.id.txtProgressDistrict);
         lstDis = findViewById(R.id.lstDistrict);
-        requestQueue = Volley.newRequestQueue(this);
+        mainViewModel = new ViewModelProvider(this).get(MainViewModel.class);
+        mainViewModel.getZonesData().observe(this, data -> {
+            if (data != null) {
+                for (DistrictZoneData d : data) {
+                    mapZones.put(d.getDistrict().toLowerCase(), d.getZone());
+                }
+            }
+        });
+        mainViewModel.getDistrictData().observe(this, data -> {
+            if (data != null) {
+                districtWiseData.clear();
+                districtWiseData.addAll(data);
+                progressBar.setVisibility(View.INVISIBLE);
+                txtLoad.setVisibility(View.INVISIBLE);
+                cardAdapter = new CardAdapter(districtWiseData);
+                lstDis.setAdapter(cardAdapter);
+            }
+        });
+        mainViewModel.getError().observe(this, error -> {
+            if (error != null) {
+                Toast.makeText(getApplicationContext(), error, Toast.LENGTH_LONG).show();
+            }
+        });
 
         stateName = getIntent().getStringExtra("State");
 
@@ -141,96 +162,20 @@ public class DistrictWise extends AppCompatActivity {
     }
 
     public void fetchZones() {
-        Log.d("covid19India", "FetchZone Started");
-        JsonObjectRequest jsonObjectRequest = new JsonObjectRequest(Request.Method.GET, "https://api.covid19india.org/zones.json", null, response -> {
-            try {
-                JSONArray zones = response.getJSONArray("zones");
-                for (int i = 0; i < zones.length(); i++) {
-                    JSONObject jsonObject = zones.getJSONObject(i);
-                    if(jsonObject.getString("state").toLowerCase().equals(stateName.toLowerCase())) {
-                        mapZones.put(jsonObject.getString("district").toLowerCase(), jsonObject.getString("zone"));
-                    }
-                }
-            } catch (Exception e) {
-                Toast.makeText(getApplicationContext(), e.getMessage(), Toast.LENGTH_LONG).show();
-            }
-        }, error -> Toast.makeText(getApplicationContext(), error.getMessage(), Toast.LENGTH_LONG).show());
-        requestQueue.add(jsonObjectRequest);
-        requestQueue.getCache().clear();
-        Log.d("covid19India", "FetchZone Completed");
+        mainViewModel.fetchZonesData(this);
     }
 
-
     public void fetchDistrict() {
-        Log.d("covid19India", "FetchDistrict Started");
-        JsonArrayRequest jsonArrayRequest = new JsonArrayRequest(Request.Method.GET, "https://api.covid19india.org/v2/state_district_wise.json", null, response -> {
-            try {
-                Log.d("covid19India", String.valueOf(response));
-                DistrictWiseData data;
-                for ( int i = 0; i < response.length(); i++ ) {
-                    JSONObject single = response.getJSONObject(i);
-                    if (single.getString("state").toLowerCase().equals(stateName.toLowerCase()) ) {
-                        JSONArray districtData = single.getJSONArray("districtData");
-                        Log.d("covid19India", String.valueOf(districtData.length()));
-                        for ( int j = 0; j < districtData.length(); j++ ) {
-                            JSONObject districts = districtData.getJSONObject(j);
-                            String district = districts.getString("district").toUpperCase();
-                            String active = districts.getString("active");
-                            String confirm = districts.getString("confirmed");
-                            String dead = districts.getString("deceased");
-                            String recovered = districts.getString("recovered");
-                            JSONObject delta = districts.getJSONObject("delta");
-                            String delCon = "";
-                            if(delta.getInt("confirmed") >= 0) {
-                                delCon = "\u2191" + delta.getString("confirmed");
-                            } else if(delta.getInt("confirmed") < 0) {
-                                delCon = "\u2193" + Math.abs(delta.getInt("confirmed"));
-                            }
-                            String delRec = "";
-                            if(delta.getInt("recovered") >= 0) {
-                                delRec = "\u2191" + delta.getString("recovered");
-                            } else if(delta.getInt("recovered") < 0) {
-                                delRec = "\u2193" + Math.abs(delta.getInt("recovered"));
-                            }
-                            String delDead = "";
-                            if(delta.getInt("deceased") >= 0) {
-                                delDead = "\u2191" + delta.getString("deceased");
-                            } else if(delta.getInt("deceased") < 0) {
-                                delDead = "\u2193" + Math.abs(delta.getInt("deceased"));
-                            }
-                            data = new DistrictWiseData(district, confirm, active, recovered, dead, delCon, delRec, delDead);
-                            districtWiseData.add(data);
-
-                            progressBar.setVisibility(View.INVISIBLE);
-                            txtLoad.setVisibility(View.INVISIBLE);
-
-                            cardAdapter = new CardAdapter(districtWiseData);
-                            lstDis.setAdapter(cardAdapter);
-                        }
-
-                        progressBar.setVisibility(View.INVISIBLE);
-                        txtLoad.setVisibility(View.INVISIBLE);
-
-                        cardAdapter = new CardAdapter(districtWiseData);
-                        lstDis.setAdapter(cardAdapter);
-                    }
-                }
-            } catch (Exception e) {
-                Toast.makeText(getApplicationContext(), e.getMessage(), Toast.LENGTH_LONG).show();
-            }
-        }, error -> Toast.makeText(getApplicationContext(), error.getMessage(), Toast.LENGTH_LONG).show());
-        requestQueue.add(jsonArrayRequest);
-        requestQueue.getCache().clear();
-        Log.d("covid19India", "FetchDistrict Completed");
+        mainViewModel.fetchDistrictData(this, stateName, "");
     }
 
     class CardAdapter extends BaseAdapter implements Filterable {
 
-        ArrayList<DistrictWiseData> districtWiseDataArrayList;
+        ArrayList<DistrictData> districtWiseDataArrayList;
         CustomFilter filter;
-        ArrayList<DistrictWiseData> filterArray;
+        ArrayList<DistrictData> filterArray;
 
-        public CardAdapter(ArrayList<DistrictWiseData> districtWiseDataArrayList) {
+        public CardAdapter(ArrayList<DistrictData> districtWiseDataArrayList) {
             this.districtWiseDataArrayList = districtWiseDataArrayList;
             this.filterArray = districtWiseDataArrayList;
         }
@@ -307,7 +252,7 @@ public class DistrictWise extends AppCompatActivity {
             ViewHolder.txtDead.setText(districtWiseDataArrayList.get(position).getDisDead());
             ViewHolder.txtDeltaCon.setText(districtWiseDataArrayList.get(position).getDisDelCon());
             ViewHolder.txtDeltaRec.setText(districtWiseDataArrayList.get(position).getDisDelRec());
-            ViewHolder.txtDeltaDead.setText(districtWiseDataArrayList.get(position).getDisDelDead());
+            ViewHolder.txtDeltaDead.setText(districtWiseDataArrayList.get(position).getDisDelDead(), null);
 
             AnimatedPieViewConfig config = new AnimatedPieViewConfig();
             config.startAngle(-90);
@@ -333,10 +278,10 @@ public class DistrictWise extends AppCompatActivity {
                 FilterResults results = new FilterResults();
                 if(constraint != null && constraint.length() > 0) {
                     constraint = constraint.toString().toLowerCase();
-                    ArrayList<DistrictWiseData> filters = new ArrayList<>();
+                    ArrayList<DistrictData> filters = new ArrayList<>();
                     for(int i = 0; i < filterArray.size(); i++) {
                         if(filterArray.get(i).getDistrict().toLowerCase().contains(constraint)) {
-                            DistrictWiseData districtWiseData = new DistrictWiseData(filterArray.get(i).getDistrict(), filterArray.get(i).getDisConfirm(), filterArray.get(i).getDisActive(), filterArray.get(i).getDisRecover(), filterArray.get(i).getDisDead(), filterArray.get(i).getDisDelCon(), filterArray.get(i).getDisDelRec(), filterArray.get(i).getDisDelDead());
+                            DistrictData districtWiseData = new DistrictData(filterArray.get(i).getDistrict(), filterArray.get(i).getDisConfirm(), filterArray.get(i).getDisActive(), filterArray.get(i).getDisRecover(), filterArray.get(i).getDisDead(), filterArray.get(i).getDisDelCon(), filterArray.get(i).getDisDelRec(), filterArray.get(i).getDisDelDead(), null);
                             filters.add(districtWiseData);
                         }
                     }
@@ -352,61 +297,14 @@ public class DistrictWise extends AppCompatActivity {
 
             @Override
             protected void publishResults(CharSequence constraint, FilterResults results) {
-                districtWiseDataArrayList = (ArrayList<DistrictWiseData>) results.values;
+                districtWiseDataArrayList = (ArrayList<DistrictData>) results.values;
                 notifyDataSetChanged();
             }
         }
     }
 
-    static class DistrictWiseData {
-        private String district, disConfirm, disActive, disRecover, disDead, disDelCon, disDelRec, disDelDead;
-
-        public DistrictWiseData(String district, String disConfirm, String disActive, String disRecover, String disDead, String disDelCon, String disDelRec, String disDelDead) {
-            this.district = district;
-            this.disConfirm = disConfirm;
-            this.disActive = disActive;
-            this.disRecover = disRecover;
-            this.disDead = disDead;
-            this.disDelCon = disDelCon;
-            this.disDelRec = disDelRec;
-            this.disDelDead = disDelDead;
-        }
-
-        public String getDistrict() {
-            return district;
-        }
-
-        public String getDisConfirm() {
-            return disConfirm;
-        }
-
-        public String getDisActive() {
-            return disActive;
-        }
-
-        public String getDisRecover() {
-            return disRecover;
-        }
-
-        public String getDisDead() {
-            return disDead;
-        }
-
-        public String getDisDelCon() {
-            return disDelCon;
-        }
-
-        public String getDisDelRec() {
-            return disDelRec;
-        }
-
-        public String getDisDelDead() {
-            return disDelDead;
-        }
-
-    }
-
-    @Override
+    
+        @Override
     public void finish() {
         super.finish();
         overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
