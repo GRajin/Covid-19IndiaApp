@@ -31,10 +31,9 @@ import android.widget.ProgressBar;
 import android.widget.Toast;
 
 import com.android.volley.Request;
-import com.android.volley.RequestQueue;
-import com.android.volley.toolbox.JsonArrayRequest;
-import com.android.volley.toolbox.JsonObjectRequest;
-import com.android.volley.toolbox.Volley;
+import androidx.lifecycle.ViewModelProvider;
+import com.rajingangadharan.covid19india.viewmodel.MainViewModel;
+import com.rajingangadharan.covid19india.model.DistrictData;
 import com.github.mikephil.charting.animation.ChartAnimator;
 import com.github.mikephil.charting.buffer.BarBuffer;
 import com.github.mikephil.charting.charts.BarChart;
@@ -84,7 +83,7 @@ public class StateDetails extends AppCompatActivity {
     float fltConfirmed;
     private int pop;
     private String stateName;
-    RequestQueue requestQueue;
+    private MainViewModel mainViewModel;
     ProgressBar progressBar;
     MaterialTextView txtProgress;
     MaterialTextView con1, con2, con3, con4, con5;
@@ -150,7 +149,101 @@ public class StateDetails extends AppCompatActivity {
         progressBar = findViewById(R.id.progress);
         txtProgress = findViewById(R.id.txtProgress);
         barChart = findViewById(R.id.barChart);
-        requestQueue = Volley.newRequestQueue(this);
+        mainViewModel = new ViewModelProvider(this).get(MainViewModel.class);
+        mainViewModel.getDistrictData().observe(this, data -> {
+            if (data != null) {
+                arrConfirm.clear();
+                arrDistrict.clear();
+                for(DistrictData d : data) {
+                    arrDistrict.add(d.getDistrict().toUpperCase());
+                    arrConfirm.add(d.getDisConfirm());
+                }
+                ArrayList<Integer> arrIntCon = new ArrayList<>();
+                arrIntCon.clear();
+                arrTopDis.clear();
+                arrTopCon.clear();
+                for(String con : arrConfirm) {
+                    try {
+                        arrIntCon.add(Integer.parseInt(con));
+                    } catch (Exception ignored) {}
+                }
+                Collections.sort(arrIntCon);
+                if(arrIntCon.size() >= 5) {
+                    for(int i = arrIntCon.size() - 1; i >= arrIntCon.size() - 5; i--) {
+                        arrTopCon.add(String.valueOf(arrIntCon.get(i)));
+                        int index = arrConfirm.indexOf(String.valueOf(arrIntCon.get(i)));
+                        arrTopDis.add(arrDistrict.get(index));
+                        arrConfirm.set(index, "-1");
+                    }
+                } else {
+                    for(int i = arrIntCon.size() - 1; i >= 0; i--) {
+                        arrTopCon.add(String.valueOf(arrIntCon.get(i)));
+                        int index = arrConfirm.indexOf(String.valueOf(arrIntCon.get(i)));
+                        arrTopDis.add(arrDistrict.get(index));
+                        arrConfirm.set(index, "-1");
+                    }
+                }
+                
+                for(int j = 0; j < arrTopCon.size(); j++) {
+                    if (j == 0) { dis1.setText(arrTopDis.get(0)); con1.setText(arrTopCon.get(0)); }
+                    if (j == 1) { dis2.setText(arrTopDis.get(1)); con2.setText(arrTopCon.get(1)); }
+                    if (j == 2) { dis3.setText(arrTopDis.get(2)); con3.setText(arrTopCon.get(2)); }
+                    if (j == 3) { dis4.setText(arrTopDis.get(3)); con4.setText(arrTopCon.get(3)); }
+                    if (j == 4) { dis5.setText(arrTopDis.get(4)); con5.setText(arrTopCon.get(4)); }
+                }
+                txtProgress.setVisibility(View.INVISIBLE);
+                progressBar.setVisibility(View.INVISIBLE);
+                btnDis.setVisibility(View.VISIBLE);
+                
+                con1.setVisibility(View.VISIBLE); con2.setVisibility(View.VISIBLE); con3.setVisibility(View.VISIBLE); con4.setVisibility(View.VISIBLE); con5.setVisibility(View.VISIBLE);
+                dis1.setVisibility(View.VISIBLE); dis2.setVisibility(View.VISIBLE); dis3.setVisibility(View.VISIBLE); dis4.setVisibility(View.VISIBLE); dis5.setVisibility(View.VISIBLE);
+            }
+        });
+        mainViewModel.getStateDailyData().observe(this, data -> {
+            if (data != null) {
+                barEntries.clear();
+                for (int i = 0; i < data.size(); i++) {
+                    barEntries.add(new BarEntry(i + 1, data.get(i)));
+                }
+                BarDataSet barDataSet = new BarDataSet(barEntries, "Confirmed");
+                barDataSet.setColor(ContextCompat.getColor(getApplicationContext(), R.color.colorRed));
+                barDataSet.setBarBorderColor(ContextCompat.getColor(getApplicationContext(), R.color.colorDarkRed));
+                barDataSet.setDrawValues(false);
+                CustomBarChartRender chartRender = new CustomBarChartRender(barChart, barChart.getAnimator(), barChart.getViewPortHandler());
+                chartRender.setRadius();
+                barChart.setRenderer(chartRender);
+                BarData barData = new BarData();
+                barData.addDataSet(barDataSet);
+                barChart.setData(barData);
+                barChart.getXAxis().setPosition(XAxis.XAxisPosition.BOTTOM);
+                barChart.getXAxis().setDrawGridLines(false);
+                barChart.getXAxis().setDrawLabels(false);
+                barChart.getXAxis().setAxisLineWidth(2f);
+                barChart.getXAxis().setAxisLineColor(ContextCompat.getColor(getApplicationContext(), R.color.colorBlack));
+                barChart.getAxisLeft().setDrawGridLines(false);
+                barChart.getAxisLeft().setAxisLineWidth(2f);
+                barChart.getAxisLeft().setLabelCount(4, true);
+                barChart.getAxisLeft().setAxisMinimum(0);
+                barChart.getAxisLeft().setAxisLineColor(ContextCompat.getColor(getApplicationContext(), R.color.colorBlack));
+                barChart.animateY(3000);
+                barChart.getLegend().setEnabled(false);
+                barChart.getDescription().setEnabled(false);
+                barChart.getAxisRight().setEnabled(false);
+                barChart.invalidate();
+            }
+        });
+        mainViewModel.getStateTestData().observe(this, data -> {
+            if (data != null) {
+                MaterialTextView testPerLakh = findViewById(R.id.testRate);
+                double dblTestPerLakh = (data / pop) * 100000;
+                testPerLakh.setText(String.format(Locale.US, "%.2f", dblTestPerLakh));
+            }
+        });
+        mainViewModel.getError().observe(this, error -> {
+            if (error != null) {
+                Toast.makeText(getApplicationContext(), error, Toast.LENGTH_LONG).show();
+            }
+        });
 
         txtProgress.setVisibility(View.VISIBLE);
         progressBar.setVisibility(View.VISIBLE);
@@ -225,156 +318,11 @@ public class StateDetails extends AppCompatActivity {
     }
 
     private void getFirstFive() {
-        JsonArrayRequest jsonArrayRequest = new JsonArrayRequest(Request.Method.GET, "https://api.covid19india.org/v2/state_district_wise.json", null, response -> {
-            try {
-                arrConfirm.clear();
-                arrDistrict.clear();
-                for(int i = 0; i < response.length(); i++) {
-                    JSONObject dis = response.getJSONObject(i);
-                    if(dis.getString("statecode").toLowerCase().equals(stateCode.toLowerCase())) {
-                        JSONArray districtData = dis.getJSONArray("districtData");
-                        for ( int j = 0; j < districtData.length(); j++ ) {
-                            JSONObject districts = districtData.getJSONObject(j);
-                            arrDistrict.add(districts.getString("district").toUpperCase());
-                            arrConfirm.add(districts.getString("confirmed"));
-                        }
-                    }
-                }
-                ArrayList<Integer> arrIntCon = new ArrayList<>();
-                arrIntCon.clear();
-                arrTopDis.clear();
-                arrTopCon.clear();
-                for(String con : arrConfirm) {
-                    try {
-                        arrIntCon.add(Integer.parseInt(con));
-                    } catch (Exception e) {
-                        Toast.makeText(getApplicationContext(), e.getMessage(), Toast.LENGTH_LONG).show();
-                    }
-                }
-
-                Collections.sort(arrIntCon, Collections.reverseOrder());
-                int length = arrIntCon.size();
-                int idx = 0;
-                for(int i = 0; i < 5;) {
-                    if(idx >= length) {
-                        break;
-                    }
-                    int eleIdx = arrConfirm.indexOf(Integer.toString(arrIntCon.get(idx)));
-                    String text = arrDistrict.get(eleIdx).substring(0, 1).toUpperCase() + arrDistrict.get(eleIdx).substring(1).toLowerCase();
-                    String con = arrConfirm.get(eleIdx);
-                    if(text.toLowerCase().equals("unknown")) {
-                        idx += 1;
-                        continue;
-                    } else if(arrTopDis.contains(text)) {
-                        idx += 1;
-                        continue;
-                    } else {
-                        arrTopDis.add(text);
-                        arrTopCon.add(con);
-                        idx += 1;
-                        i++;
-                    }
-                }
-
-                int len = arrTopDis.size();
-                if(len == 0) {
-                    con1.setVisibility(View.INVISIBLE); con2.setVisibility(View.INVISIBLE); con3.setVisibility(View.INVISIBLE); con4.setVisibility(View.INVISIBLE); con5.setVisibility(View.INVISIBLE);
-                    dis1.setVisibility(View.INVISIBLE); dis2.setVisibility(View.INVISIBLE); dis3.setVisibility(View.INVISIBLE); dis4.setVisibility(View.INVISIBLE); dis5.setVisibility(View.INVISIBLE);
-                } else if(len == 1) {
-                    con1.setVisibility(View.VISIBLE); dis1.setVisibility(View.VISIBLE);
-                    con1.setText(arrTopCon.get(0)); dis1.setText(arrTopDis.get(0));
-                } else if(len == 2) {
-                    con1.setVisibility(View.VISIBLE); dis1.setVisibility(View.VISIBLE);
-                    con1.setText(arrTopCon.get(0)); dis1.setText(arrTopDis.get(0));
-                    con2.setVisibility(View.VISIBLE); dis2.setVisibility(View.VISIBLE);
-                    con2.setText(arrTopCon.get(1)); dis2.setText(arrTopDis.get(1));
-                } else if(len == 3) {
-                    con1.setVisibility(View.VISIBLE); dis1.setVisibility(View.VISIBLE);
-                    con1.setText(arrTopCon.get(0)); dis1.setText(arrTopDis.get(0));
-                    con2.setVisibility(View.VISIBLE); dis2.setVisibility(View.VISIBLE);
-                    con2.setText(arrTopCon.get(1)); dis2.setText(arrTopDis.get(1));
-                    con3.setVisibility(View.VISIBLE); dis3.setVisibility(View.VISIBLE);
-                    con3.setText(arrTopCon.get(2)); dis3.setText(arrTopDis.get(2));
-                } else if(len == 4) {
-                    con1.setVisibility(View.VISIBLE); dis1.setVisibility(View.VISIBLE);
-                    con1.setText(arrTopCon.get(0)); dis1.setText(arrTopDis.get(0));
-                    con2.setVisibility(View.VISIBLE); dis2.setVisibility(View.VISIBLE);
-                    con2.setText(arrTopCon.get(1)); dis2.setText(arrTopDis.get(1));
-                    con3.setVisibility(View.VISIBLE); dis3.setVisibility(View.VISIBLE);
-                    con3.setText(arrTopCon.get(2)); dis3.setText(arrTopDis.get(2));
-                    con4.setVisibility(View.VISIBLE); dis4.setVisibility(View.VISIBLE);
-                    con4.setText(arrTopCon.get(3)); dis4.setText(arrTopDis.get(3));
-                } else if(len == 5) {
-                    con1.setVisibility(View.VISIBLE); dis1.setVisibility(View.VISIBLE);
-                    con1.setText(arrTopCon.get(0)); dis1.setText(arrTopDis.get(0));
-                    con2.setVisibility(View.VISIBLE); dis2.setVisibility(View.VISIBLE);
-                    con2.setText(arrTopCon.get(1)); dis2.setText(arrTopDis.get(1));
-                    con3.setVisibility(View.VISIBLE); dis3.setVisibility(View.VISIBLE);
-                    con3.setText(arrTopCon.get(2)); dis3.setText(arrTopDis.get(2));
-                    con4.setVisibility(View.VISIBLE); dis4.setVisibility(View.VISIBLE);
-                    con4.setText(arrTopCon.get(3)); dis4.setText(arrTopDis.get(3));
-                    con5.setVisibility(View.VISIBLE); dis5.setVisibility(View.VISIBLE);
-                    con5.setText(arrTopCon.get(4)); dis5.setText(arrTopDis.get(4));
-                }
-
-                txtProgress.setVisibility(View.INVISIBLE);
-                progressBar.setVisibility(View.INVISIBLE);
-                btnDis.setVisibility(View.VISIBLE);
-
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        }, error -> Toast.makeText(getApplicationContext(), error.getMessage(), Toast.LENGTH_LONG).show());
-        requestQueue.add(jsonArrayRequest);
-        requestQueue.getCache().clear();
+        mainViewModel.fetchDistrictData(this, stateName, stateCode);
     }
 
     private void graph() {
-        JsonObjectRequest jsonObjectRequest = new JsonObjectRequest(Request.Method.GET, "https://api.covid19india.org/states_daily.json", null, response -> {
-            try {
-                JSONArray stateDaily = response.getJSONArray("states_daily");
-                int flag = 1;
-                for(int i = stateDaily.length() - 1; i >= 0; i--) {
-                    JSONObject confirmed = stateDaily.getJSONObject(i);
-                    if(flag <= 20) {
-                        if ((confirmed.getString("status").equals("Confirmed"))) {
-                            String confirm = confirmed.getString(stateCode);
-                            barEntries.add(new BarEntry(flag, Integer.parseInt(confirm)));
-                            flag = flag + 1;
-                        }
-                    }
-                }
-                BarDataSet barDataSet = new BarDataSet(barEntries, "Confirmed");
-                barDataSet.setColor(ContextCompat.getColor(getApplicationContext(), R.color.colorRed));
-                barDataSet.setBarBorderColor(ContextCompat.getColor(getApplicationContext(), R.color.colorDarkRed));
-                barDataSet.setDrawValues(false);
-                CustomBarChartRender chartRender = new CustomBarChartRender(barChart, barChart.getAnimator(), barChart.getViewPortHandler());
-                chartRender.setRadius();
-                barChart.setRenderer(chartRender);
-                BarData barData = new BarData();
-                barData.addDataSet(barDataSet);
-                barChart.setData(barData);
-                barChart.getXAxis().setPosition(XAxis.XAxisPosition.BOTTOM);
-                barChart.getXAxis().setDrawGridLines(false);
-                barChart.getXAxis().setDrawLabels(false);
-                barChart.getXAxis().setAxisLineWidth(2f);
-                barChart.getXAxis().setAxisLineColor(ContextCompat.getColor(getApplicationContext(), R.color.colorBlack));
-                barChart.getAxisLeft().setDrawGridLines(false);
-                barChart.getAxisLeft().setAxisLineWidth(2f);
-                barChart.getAxisLeft().setLabelCount(4, true);
-                barChart.getAxisLeft().setAxisMinimum(0);
-                barChart.getAxisLeft().setAxisLineColor(ContextCompat.getColor(getApplicationContext(), R.color.colorBlack));
-                barChart.animateY(3000);
-                barChart.getLegend().setEnabled(false);
-                barChart.getDescription().setEnabled(false);
-                barChart.getAxisRight().setEnabled(false);
-                barChart.invalidate();
-            } catch (JSONException e) {
-                Toast.makeText(getApplicationContext(), e.getMessage(), Toast.LENGTH_LONG).show();
-            }
-        }, error -> Toast.makeText(getApplicationContext(), error.getMessage(), Toast.LENGTH_LONG).show());
-        requestQueue.add(jsonObjectRequest);
-        requestQueue.getCache().clear();
+        mainViewModel.fetchStateDailyData(this, stateCode);
     }
 
     private String getPop() {
@@ -400,31 +348,7 @@ public class StateDetails extends AppCompatActivity {
     }
 
     private void getTests() {
-        JsonObjectRequest jsonObjectRequest = new JsonObjectRequest(Request.Method.GET, "https://api.covid19india.org/state_test_data.json", null, response -> {
-            try {
-                double dblTest = 0;
-                JSONArray stateTest = response.getJSONArray("states_tested_data");
-                for(int i = 0; i < stateTest.length(); i++) {
-                    JSONObject state = stateTest.getJSONObject(i);
-                    if(state.getString("state").toLowerCase().equals(stateName.toLowerCase())) {
-                        if(state.getString("totaltested").equals("")) {
-                            break;
-                        } else {
-                            dblTest = state.getDouble("totaltested");
-                        }
-                    }
-
-                    MaterialTextView testPerLakh = findViewById(R.id.testRate);
-                    double dblTestPerLakh = ((float) dblTest / pop) * 100000;
-                    testPerLakh.setText(String.format(Locale.US, "%.2f", dblTestPerLakh));
-
-                }
-            } catch (Exception e) {
-                Toast.makeText(getApplicationContext(), e.getMessage(), Toast.LENGTH_LONG).show();
-            }
-        }, error -> Toast.makeText(getApplicationContext(), error.getMessage(), Toast.LENGTH_LONG).show());
-        requestQueue.add(jsonObjectRequest);
-        requestQueue.getCache().clear();
+        mainViewModel.fetchStateTestData(this, stateName);
     }
 
     public class CustomBarChartRender extends BarChartRenderer {
